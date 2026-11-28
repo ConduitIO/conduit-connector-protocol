@@ -129,6 +129,12 @@ func (s *SourcePluginClient) NewStream() pconnector.SourceRunStream {
 // pconnector.SourceRunStream interface.
 type SourceRunStream struct {
 	client connectorv3.SourcePlugin_RunClient
+
+	// receiver decodes the record envelope straight into Go records, the way
+	// Send encodes them straight out of Go records with toproto.RawMessage. It
+	// is created on the first Recv and reused, which is safe because gRPC
+	// allows only one receiving goroutine per stream.
+	receiver *fromproto.RecordsReceiver
 }
 
 func (s *SourceRunStream) Client() pconnector.SourceRunStreamClient {
@@ -152,13 +158,20 @@ func (s *SourceRunStream) Send(goReq pconnector.SourceRunRequest) error {
 }
 
 func (s *SourceRunStream) Recv() (pconnector.SourceRunResponse, error) {
-	protoResp, err := s.client.Recv()
-	if err != nil {
+	if s.receiver == nil {
+		s.receiver = fromproto.NewSourceRunResponseReceiver()
+	}
+	// RecvMsg instead of Recv: the generated Recv allocates a
+	// Source_Run_Response and the codec then fills a full opencdc.v2 message
+	// tree that fromproto would immediately discard. The receiver decodes the
+	// same bytes into records directly. A wire-format error still comes back
+	// from RecvMsg (so it is still a gRPC status error); an opencdc conversion
+	// error is held on the receiver so it still reaches the caller unwrapped.
+	if err := s.client.RecvMsg(s.receiver); err != nil {
 		return pconnector.SourceRunResponse{}, internal.UnwrapGRPCError(err)
 	}
-	goResp, err := fromproto.SourceRunResponse(protoResp)
-	if err != nil {
+	if err := s.receiver.Err(); err != nil {
 		return pconnector.SourceRunResponse{}, err
 	}
-	return goResp, nil
+	return pconnector.SourceRunResponse{Records: s.receiver.Records()}, nil
 }
