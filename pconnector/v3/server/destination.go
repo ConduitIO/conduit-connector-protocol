@@ -103,6 +103,12 @@ func (s *DestinationPluginServer) LifecycleOnDeleted(ctx context.Context, protoR
 // pconnector.DestinationRunStream interface.
 type DestinationRunStream struct {
 	stream connectorv3.DestinationPlugin_RunServer
+
+	// receiver decodes the record envelope straight into Go records, the way
+	// the client's Send encodes them straight out of Go records with
+	// toproto.RawMessage. It is created on the first Recv and reused, which is
+	// safe because gRPC allows only one receiving goroutine per stream.
+	receiver *fromproto.RecordsReceiver
 }
 
 func (s *DestinationRunStream) Client() pconnector.DestinationRunStreamClient {
@@ -122,13 +128,15 @@ func (s *DestinationRunStream) Send(in pconnector.DestinationRunResponse) error 
 }
 
 func (s *DestinationRunStream) Recv() (pconnector.DestinationRunRequest, error) {
-	in, err := s.stream.Recv()
-	if err != nil {
+	if s.receiver == nil {
+		s.receiver = fromproto.NewDestinationRunRequestReceiver()
+	}
+	// RecvMsg instead of Recv: see the note on client.SourceRunStream.Recv.
+	if err := s.stream.RecvMsg(s.receiver); err != nil {
 		return pconnector.DestinationRunRequest{}, err
 	}
-	out, err := fromproto.DestinationRunRequest(in)
-	if err != nil {
+	if err := s.receiver.Err(); err != nil {
 		return pconnector.DestinationRunRequest{}, err
 	}
-	return out, nil
+	return pconnector.DestinationRunRequest{Records: s.receiver.Records()}, nil
 }
