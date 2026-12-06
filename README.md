@@ -1,6 +1,6 @@
 # Conduit Connector Protocol
 
-[![protobuf-docs](https://img.shields.io/badge/protobuf-docs-blue)](https://buf.build/conduitio/conduit-connector-protocol/docs/main:connector.v1)
+[![protobuf-docs](https://img.shields.io/badge/protobuf-docs-blue)](https://buf.build/conduitio/conduit-connector-protocol/docs/main:connector.v3)
 
 > **Warning**  
 > **If you want to implement a Conduit connector in Go, you should use the
@@ -12,6 +12,35 @@ It also contains a thin Go layer that hides the gRPC implementation details
 without adding any functionality on top.
 
 This repository is the only connection point between Conduit and a connector.
+
+## Protocol versions
+
+The repository ships three protocol versions under `proto/connector/`.
+**v3 is the current version. Build new connectors against v3.** v1 and v2 are
+deprecated.
+
+| | v3 | v2 | v1 |
+| --- | --- | --- | --- |
+| Status | current | deprecated | deprecated |
+| Deprecation announced | | Conduit v0.21 | Conduit v0.23 |
+| Conduit warns on load | no | v0.23 | v0.23 |
+| Removed, no earlier than | | Conduit v0.24 | Conduit v0.25 |
+
+A standalone connector that negotiates v1 or v2 still loads and runs, but
+Conduit v0.23 and later logs a warning with the code
+`connector.protocol_deprecated` once per plugin name and version and sets the
+`conduit_plugin_protocol_deprecated` metric to 1. Built-in connectors do not
+negotiate a protocol and never warn. The timeline is from the
+[Conduit v0.23.0 release notes](https://github.com/ConduitIO/conduit/blob/main/docs/releases/v0.23.0.md#connector-protocol-v1-and-v2-are-deprecated);
+it is a floor, not a removal date. Check the release notes of the Conduit
+version you run.
+
+Which protocol an SDK speaks:
+
+- Go: [conduit-connector-sdk](https://github.com/ConduitIO/conduit-connector-sdk)
+  v0.17.0 and later speak v3.
+- Python and the Kafka Connect wrapper: no v3 release yet, so connectors built
+  with them warn on load. Conduit does not remove v2 before they move.
 
 ## Implementing a connector in Go
 
@@ -57,7 +86,8 @@ buf generate buf.build/conduitio/conduit-connector-protocol --template buf.gen.y
 At this point you should have everything you need to start developing a
 connector. Make sure to implement all gRPC services according to the
 documentation in the
-[proto definition](https://buf.build/conduitio/conduit-connector-protocol/file/main/connector/v1/connector.proto)
+[v3 proto definitions](https://github.com/ConduitIO/conduit-connector-protocol/tree/main/proto/connector/v3)
+(`specifier.proto`, `source.proto`, `destination.proto`)
 and to follow
 the [go-plugin instructions](https://github.com/hashicorp/go-plugin/blob/master/docs/guide-plugin-write-non-go.md)
 about writing a plugin in a language other than Go.
